@@ -308,29 +308,31 @@ def comparar_paineis(painel_a_id: int, painel_b_id: int, db: Session = Depends(g
         raise HTTPException(status_code=404, detail="Um ou ambos os painéis não foram encontrados.")
 
     def calc_diff(val_a, val_b):
-        if val_a == 0:
+        if not val_a:
             return 0.0
         return round(abs(val_a - val_b) / val_a * 100, 2)
 
     diff_voc = calc_diff(painel_a.voc_v, painel_b.voc_v)
     diff_vmp = calc_diff(painel_a.vmp_v, painel_b.vmp_v)
-    diff_isc = calc_diff(painel_a.isc_a, painel_b.isc_a)
     diff_imp = calc_diff(painel_a.imp_a, painel_b.imp_a)
+    diff_isc = calc_diff(painel_a.isc_a, painel_b.isc_a)
+    diff_pot = calc_diff(painel_a.potencia_wp, painel_b.potencia_wp)
 
-    # Regra dos 5%
-    compativel = (
-        diff_voc <= 5.0 and 
-        diff_vmp <= 5.0 and 
-        diff_isc <= 5.0 and 
-        diff_imp <= 5.0
-    )
+    voc_ok = diff_voc <= 5.0
+    vmp_ok = diff_vmp <= 5.0
+    imp_ok = diff_imp <= 5.0
+    isc_ok = painel_b.isc_a > painel_a.isc_a
+    pot_ok = diff_pot <= 10.0
+
+    compativel = all([voc_ok, vmp_ok, imp_ok, isc_ok, pot_ok])
 
     return {
         "compativel": compativel,
         "detalhes": {
-            "voc": {"painel_a": painel_a.voc_v, "painel_b": painel_b.voc_v, "diff_pct": diff_voc, "ok": diff_voc <= 5.0},
-            "vmp": {"painel_a": painel_a.vmp_v, "painel_b": painel_b.vmp_v, "diff_pct": diff_vmp, "ok": diff_vmp <= 5.0},
-            "isc": {"painel_a": painel_a.isc_a, "painel_b": painel_b.isc_a, "diff_pct": diff_isc, "ok": diff_isc <= 5.0},
-            "imp": {"painel_a": painel_a.imp_a, "painel_b": painel_b.imp_a, "diff_pct": diff_imp, "ok": diff_imp <= 5.0},
+            "potencia": {"painel_a": painel_a.potencia_wp, "painel_b": painel_b.potencia_wp, "diff_pct": diff_pot, "ok": pot_ok},
+            "isc": {"painel_a": painel_a.isc_a, "painel_b": painel_b.isc_a, "diff_pct": diff_isc, "ok": isc_ok},
+            "voc": {"painel_a": painel_a.voc_v, "painel_b": painel_b.voc_v, "diff_pct": diff_voc, "ok": voc_ok},
+            "vmp": {"painel_a": painel_a.vmp_v, "painel_b": painel_b.vmp_v, "diff_pct": diff_vmp, "ok": vmp_ok},
+            "imp": {"painel_a": painel_a.imp_a, "painel_b": painel_b.imp_a, "diff_pct": diff_imp, "ok": imp_ok},
         }
     }

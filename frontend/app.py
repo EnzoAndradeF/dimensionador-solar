@@ -4,6 +4,8 @@ import pandas as pd
 import io
 from datetime import datetime
 
+from compatibilidade import avaliar_compatibilidade, buscar_compativeis
+
 API_URL = "http://backend:8000"
 
 st.set_page_config(page_title="Dimensionador Solar", layout="wide")
@@ -137,10 +139,10 @@ if opcao == "Calculadora MPPT":
 # -------------------------------------------------------------
 elif opcao == "Compatibilidade de Painéis":
     st.title("Compatibilidade entre Painéis Fotovoltaicos")
-    st.write("Verifique se o **Painel B (Substituto/Candidato)** é compatível com o **Painel A (Base)** considerando os critérios elétricos:")
+    st.write("Selecione o **Painel A (Base)** e busque todos os módulos compatíveis com ele, ou compare com um candidato específico. Critérios elétricos:")
     st.markdown("""
     - **Voc (V), Vmp (V) e Imp (A):** Variação máxima de **5%**
-    - **Isc (A):** Corrente de curto-circuito do Painel B deve ser **maior** que a do Painel A (`Isc B > Isc A`)
+    - **Isc (A):** Corrente de curto-circuito do candidato deve ser **maior** que a do Painel A (`Isc candidato > Isc A`)
     - **Potência (Wp):** Diferença máxima de **10%** entre os módulos
     """)
 
@@ -152,88 +154,117 @@ elif opcao == "Compatibilidade de Painéis":
             if not todos_paineis:
                 st.warning("Nenhum painel cadastrado no banco de dados.")
             else:
-                opcoes = {f"{p['fabricante']} - {p['modelo']} ({p['potencia_wp']}W)": p for p in todos_paineis}
+                opcoes = {
+                    f"{p['fabricante']} - {p['modelo']} ({p['potencia_wp']}W) · SKU {p.get('sku', p['id'])}": p
+                    for p in todos_paineis
+                }
 
-                col1, col2 = st.columns(2)
-                with col1:
-                    sel_a = st.selectbox("Selecione o Painel A (Comparado / Base)", list(opcoes.keys()), key="comp_a")
-                with col2:
-                    sel_b = st.selectbox("Selecione o Painel B (Candidato)", list(opcoes.keys()), index=min(1, len(opcoes)-1), key="comp_b")
+                modo = st.radio(
+                    "Como quer verificar?",
+                    ["Buscar todos os compatíveis", "Comparar com um painel específico"],
+                    horizontal=True,
+                    key="comp_modo",
+                )
 
-                if st.button("Verificar Compatibilidade", type="primary"):
-                    p_a = opcoes[sel_a]
-                    p_b = opcoes[sel_b]
+                if modo == "Buscar todos os compatíveis":
+                    sel_a = st.selectbox("Selecione o Painel A (Base)", list(opcoes.keys()), key="comp_a_busca")
 
-                    def calc_diff(val_a, val_b):
-                        return round(abs(val_a - val_b) / val_a * 100, 2) if val_a else 0.0
+                    if st.button("Buscar Painéis Compatíveis", type="primary"):
+                        p_a = opcoes[sel_a]
+                        compativeis = buscar_compativeis(p_a, todos_paineis)
 
-                    # Cálculos percentuais
-                    diff_voc = calc_diff(p_a['voc_v'], p_b['voc_v'])
-                    diff_vmp = calc_diff(p_a['vmp_v'], p_b['vmp_v'])
-                    diff_imp = calc_diff(p_a['imp_a'], p_b['imp_a'])
-                    diff_isc = calc_diff(p_a['isc_a'], p_b['isc_a'])
-                    diff_pot = calc_diff(p_a['potencia_wp'], p_b['potencia_wp'])
+                        st.markdown("---")
+                        if not compativeis:
+                            st.warning(
+                                f"Nenhum painel compatível com **{p_a['fabricante']} {p_a['modelo']}** "
+                                "foi encontrado na base cadastrada."
+                            )
+                        else:
+                            st.success(
+                                f"✅ **{len(compativeis)} painel(is) compatível(is)** com "
+                                f"**{p_a['fabricante']} {p_a['modelo']} ({p_a['potencia_wp']}W)**, "
+                                "ordenados do mais próximo para o mais distante."
+                            )
+                            tabela = [
+                                {
+                                    "SKU": r["painel"].get("sku", "-"),
+                                    "Fabricante": r["painel"]["fabricante"],
+                                    "Modelo": r["painel"]["modelo"],
+                                    "Potência (Wp)": r["painel"]["potencia_wp"],
+                                    "Δ Potência (%)": r["diferencas"]["potencia"],
+                                    "Δ Voc (%)": r["diferencas"]["voc"],
+                                    "Δ Vmp (%)": r["diferencas"]["vmp"],
+                                    "Δ Imp (%)": r["diferencas"]["imp"],
+                                    "Isc (A)": r["painel"]["isc_a"],
+                                    "Disponível": "Sim" if r["painel"].get("disponivel") else "Não",
+                                }
+                                for r in compativeis
+                            ]
+                            st.dataframe(tabela, use_container_width=True, hide_index=True)
+                else:
+                    col1, col2 = st.columns(2)
+                    with col1:
+                        sel_a = st.selectbox("Selecione o Painel A (Comparado / Base)", list(opcoes.keys()), key="comp_a")
+                    with col2:
+                        sel_b = st.selectbox("Selecione o Painel B (Candidato)", list(opcoes.keys()), index=min(1, len(opcoes)-1), key="comp_b")
 
-                    # Validações das regras
-                    voc_ok = diff_voc <= 5.0
-                    vmp_ok = diff_vmp <= 5.0
-                    imp_ok = diff_imp <= 5.0
-                    isc_ok = p_b['isc_a'] > p_a['isc_a']       # Nova regra: Isc B > Isc A
-                    pot_ok = diff_pot <= 10.0                  # Nova regra: Diferença de potência <= 10%
+                    if st.button("Verificar Compatibilidade", type="primary"):
+                        p_a = opcoes[sel_a]
+                        p_b = opcoes[sel_b]
+                        resultado = avaliar_compatibilidade(p_a, p_b)
+                        diffs = resultado["diferencas"]
+                        criterios = resultado["criterios"]
 
-                    compativel = all([voc_ok, vmp_ok, imp_ok, isc_ok, pot_ok])
+                        st.markdown("---")
+                        if resultado["compativel"]:
+                            st.success("✅ **PAINÉIS COMPATÍVEIS!** Todos os parâmetros elétricos e de potência atendem aos critérios.")
+                        else:
+                            st.error("❌ **PAINÉIS INCOMPATÍVEIS!** Um ou mais critérios não foram atendidos (verifique a tabela abaixo).")
 
-                    st.markdown("---")
-                    if compativel:
-                        st.success("✅ **PAINÉIS COMPATÍVEIS!** Todos os parâmetros elétricos e de potência atendem aos critérios.")
-                    else:
-                        st.error("❌ **PAINÉIS INCOMPATÍVEIS!** Um ou mais critérios não foram atendidos (verifique a tabela abaixo).")
-
-                    # Tabela comparativa atualizada
-                    st.subheader("Comparativo Parâmetro a Parâmetro")
-                    tabela = [
-                        {
-                            "Parâmetro": "Potência (Wp)",
-                            "Painel A (Base)": p_a['potencia_wp'],
-                            "Painel B (Candidato)": p_b['potencia_wp'],
-                            "Diferença (%)": f"{diff_pot}%",
-                            "Regra": "Máx. 10%",
-                            "Status": "✅ OK" if pot_ok else "❌ > 10%"
-                        },
-                        {
-                            "Parâmetro": "Isc (A)",
-                            "Painel A (Base)": p_a['isc_a'],
-                            "Painel B (Candidato)": p_b['isc_a'],
-                            "Diferença (%)": f"{diff_isc}%",
-                            "Regra": "Isc B > Isc A",
-                            "Status": "✅ OK" if isc_ok else "❌ Isc B ≤ Isc A"
-                        },
-                        {
-                            "Parâmetro": "Voc (V)",
-                            "Painel A (Base)": p_a['voc_v'],
-                            "Painel B (Candidato)": p_b['voc_v'],
-                            "Diferença (%)": f"{diff_voc}%",
-                            "Regra": "Máx. 5%",
-                            "Status": "✅ OK" if voc_ok else "❌ > 5%"
-                        },
-                        {
-                            "Parâmetro": "Vmp (V)",
-                            "Painel A (Base)": p_a['vmp_v'],
-                            "Painel B (Candidato)": p_b['vmp_v'],
-                            "Diferença (%)": f"{diff_vmp}%",
-                            "Regra": "Máx. 5%",
-                            "Status": "✅ OK" if vmp_ok else "❌ > 5%"
-                        },
-                        {
-                            "Parâmetro": "Imp (A)",
-                            "Painel A (Base)": p_a['imp_a'],
-                            "Painel B (Candidato)": p_b['imp_a'],
-                            "Diferença (%)": f"{diff_imp}%",
-                            "Regra": "Máx. 5%",
-                            "Status": "✅ OK" if imp_ok else "❌ > 5%"
-                        },
-                    ]
-                    st.table(tabela)
+                        st.subheader("Comparativo Parâmetro a Parâmetro")
+                        tabela = [
+                            {
+                                "Parâmetro": "Potência (Wp)",
+                                "Painel A (Base)": p_a['potencia_wp'],
+                                "Painel B (Candidato)": p_b['potencia_wp'],
+                                "Diferença (%)": f"{diffs['potencia']}%",
+                                "Regra": "Máx. 10%",
+                                "Status": "✅ OK" if criterios["potencia"] else "❌ > 10%"
+                            },
+                            {
+                                "Parâmetro": "Isc (A)",
+                                "Painel A (Base)": p_a['isc_a'],
+                                "Painel B (Candidato)": p_b['isc_a'],
+                                "Diferença (%)": f"{diffs['isc']}%",
+                                "Regra": "Isc B > Isc A",
+                                "Status": "✅ OK" if criterios["isc"] else "❌ Isc B ≤ Isc A"
+                            },
+                            {
+                                "Parâmetro": "Voc (V)",
+                                "Painel A (Base)": p_a['voc_v'],
+                                "Painel B (Candidato)": p_b['voc_v'],
+                                "Diferença (%)": f"{diffs['voc']}%",
+                                "Regra": "Máx. 5%",
+                                "Status": "✅ OK" if criterios["voc"] else "❌ > 5%"
+                            },
+                            {
+                                "Parâmetro": "Vmp (V)",
+                                "Painel A (Base)": p_a['vmp_v'],
+                                "Painel B (Candidato)": p_b['vmp_v'],
+                                "Diferença (%)": f"{diffs['vmp']}%",
+                                "Regra": "Máx. 5%",
+                                "Status": "✅ OK" if criterios["vmp"] else "❌ > 5%"
+                            },
+                            {
+                                "Parâmetro": "Imp (A)",
+                                "Painel A (Base)": p_a['imp_a'],
+                                "Painel B (Candidato)": p_b['imp_a'],
+                                "Diferença (%)": f"{diffs['imp']}%",
+                                "Regra": "Máx. 5%",
+                                "Status": "✅ OK" if criterios["imp"] else "❌ > 5%"
+                            },
+                        ]
+                        st.table(tabela)
         else:
             st.error("Falha ao carregar a lista de painéis da API.")
     except Exception as e:

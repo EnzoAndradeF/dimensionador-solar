@@ -3,8 +3,21 @@
 Aplicação web para dimensionamento fotovoltaico e verificação de compatibilidade entre painéis, inversores e entradas MPPT.
 
 **Produção:** https://dimensionador-solar.duckdns.org  
-**Versão:** 2.0.0  
+**Versão:** 2.0.1  
 **Stack principal:** Python, Streamlit, FastAPI, PostgreSQL, Docker Compose, Nginx, AWS EC2 e GitHub Actions
+## Sumário
+- [O que o projeto faz](#o-que-o-projeto-faz)
+- [Camada de borda, DNS e TLS](#camada-de-borda-dns-e-tls)
+- [Camada de proxy](#camada-de-proxy)
+- [Camada de frontend](#camada-de-frontend)
+- [Camada de backend/API](#camada-de-backendapi)
+- [Camada de dados](#camada-de-dados)
+- [Camada de contêineres](#camada-de-contêineres)
+- [Camada de cloud e host](#camada-de-cloud-e-host)
+- [CI/CD](#cicd)
+  - [Integração contínua — `docker-ci.yml`](#integração-contínua--docker-ciyml)
+  - [Entrega contínua — `docker-cd.yml`](#entrega-contínua--docker-cdyml)
+- [Segurança](#segurança)
 
 ## O que o projeto faz
 

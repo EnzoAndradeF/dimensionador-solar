@@ -47,6 +47,15 @@ class TestCompatibilidade(unittest.TestCase):
 
         self.assertEqual([r["painel"]["id"] for r in resultado], [2, 3])
 
+    def test_painel_com_dado_faltante_e_ignorado_na_busca(self):
+        incompleto = painel(2, isc=None)
+        compativel = painel(3, isc=14.2)
+        resultado = buscar_compativeis(self.base, [incompleto, compativel])
+        self.assertEqual([r["painel"]["id"] for r in resultado], [3])
+        self.assertFalse(
+            avaliar_compatibilidade(self.base, incompleto)["compativel"]
+        )
+
     def test_busca_ampla_sem_resultado(self):
         self.assertEqual(buscar_compativeis(self.base, [self.base]), [])
 

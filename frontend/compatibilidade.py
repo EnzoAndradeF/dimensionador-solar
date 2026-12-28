@@ -9,8 +9,8 @@ Critérios atuais da seção "Compatibilidade de Painéis":
 
 def diferenca_percentual(valor_base, valor_candidato):
     """Retorna a diferença percentual absoluta em relação ao painel base."""
-    if not valor_base:
-        return 0.0
+    if not valor_base or valor_candidato is None:
+        return None
     return round(abs(valor_base - valor_candidato) / valor_base * 100, 2)
 
 
@@ -26,11 +26,15 @@ def avaliar_compatibilidade(painel_base, painel_candidato):
         ),
     }
     criterios = {
-        "voc": diffs["voc"] <= 5.0,
-        "vmp": diffs["vmp"] <= 5.0,
-        "imp": diffs["imp"] <= 5.0,
-        "isc": painel_candidato["isc_a"] > painel_base["isc_a"],
-        "potencia": diffs["potencia"] <= 10.0,
+        "voc": diffs["voc"] is not None and diffs["voc"] <= 5.0,
+        "vmp": diffs["vmp"] is not None and diffs["vmp"] <= 5.0,
+        "imp": diffs["imp"] is not None and diffs["imp"] <= 5.0,
+        "isc": (
+            painel_base["isc_a"] is not None
+            and painel_candidato["isc_a"] is not None
+            and painel_candidato["isc_a"] > painel_base["isc_a"]
+        ),
+        "potencia": diffs["potencia"] is not None and diffs["potencia"] <= 10.0,
     }
     return {
         "painel": painel_candidato,
@@ -43,7 +47,9 @@ def avaliar_compatibilidade(painel_base, painel_candidato):
 def buscar_compativeis(painel_base, paineis):
     """Busca todos os painéis compatíveis com o base, sem candidato específico.
 
-    O próprio painel base é excluído pelo ``id``. O resultado vem ordenado
+    O próprio painel base é excluído pelo ``id`` e painéis com dados
+    elétricos faltantes (``None`` no banco) são ignorados, em vez de
+    derrubar a busca. O resultado vem ordenado
     do mais próximo para o mais distante: primeiro pela diferença de
     potência e, em caso de empate, pela soma das diferenças elétricas.
     """

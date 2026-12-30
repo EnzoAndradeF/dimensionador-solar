@@ -10,6 +10,7 @@ __pycache__/
 
 # Arquivos de Variáveis de Ambiente e Segredos
 .env
+monitoring/.env
 *.pem
 *.key
 

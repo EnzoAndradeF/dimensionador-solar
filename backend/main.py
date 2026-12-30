@@ -1,7 +1,9 @@
 import math
 from typing import List, Optional
 from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import text
 from sqlalchemy.orm import Session, joinedload
 
 import models, schemas, auth
@@ -10,6 +12,23 @@ from database import engine, get_db
 models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="API Dimensionador Solar - Sou Energy")
+
+# --- HEALTH CHECKS (MONITORAMENTO) ---
+@app.get("/health/live", include_in_schema=False)
+def health_live():
+    """Indica apenas que o processo da API está respondendo."""
+    return {"status": "ok"}
+
+
+@app.get("/health/ready", include_in_schema=False)
+def health_ready(db: Session = Depends(get_db)):
+    """Indica se a API consegue consultar o banco, sem expor detalhes internos."""
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "unavailable"})
+    return {"status": "ok"}
+
 
 # --- AUTH (APENAS PARA ADMIN) ---
 @app.post("/auth/register", response_model=schemas.UserResponse)

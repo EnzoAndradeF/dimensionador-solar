@@ -1,0 +1,113 @@
+name: dimensionador-monitoring-lab
+
+# Lab local e separado do docker-compose.yml principal/produção.
+# Todas as portas publicadas ficam presas em 127.0.0.1 de propósito.
+services:
+  zabbix-db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?defina POSTGRES_USER em monitoring/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD em monitoring/.env}
+      POSTGRES_DB: ${POSTGRES_DB:?defina POSTGRES_DB em monitoring/.env}
+    volumes:
+      - zabbix_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    mem_limit: 512m
+    networks:
+      - monitoring
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:alpine-7.0-latest
+    restart: unless-stopped
+    environment:
+      DB_SERVER_HOST: zabbix-db
+      POSTGRES_USER: ${POSTGRES_USER:?defina POSTGRES_USER em monitoring/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD em monitoring/.env}
+      POSTGRES_DB: ${POSTGRES_DB:?defina POSTGRES_DB em monitoring/.env}
+      ZBX_STARTPOLLERS: 5
+      ZBX_STARTPOLLERSUNREACHABLE: 1
+      ZBX_STARTHTTPPOLLERS: 2
+      ZBX_CACHESIZE: 128M
+      ZBX_HISTORYCACHESIZE: 64M
+      ZBX_TRENDCACHESIZE: 32M
+      ZBX_VALUECACHESIZE: 64M
+    ports:
+      - "127.0.0.1:${ZABBIX_SERVER_PORT:-10051}:10051"
+    depends_on:
+      zabbix-db:
+        condition: service_healthy
+    mem_limit: 768m
+    networks:
+      - monitoring
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:alpine-7.0-latest
+    restart: unless-stopped
+    environment:
+      ZBX_SERVER_HOST: zabbix-server
+      ZBX_SERVER_PORT: 10051
+      DB_SERVER_HOST: zabbix-db
+      POSTGRES_USER: ${POSTGRES_USER:?defina POSTGRES_USER em monitoring/.env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD em monitoring/.env}
+      POSTGRES_DB: ${POSTGRES_DB:?defina POSTGRES_DB em monitoring/.env}
+      PHP_TZ: America/Fortaleza
+    ports:
+      - "127.0.0.1:${ZABBIX_WEB_PORT:-8080}:8080"
+    depends_on:
+      - zabbix-db
+      - zabbix-server
+    mem_limit: 512m
+    networks:
+      - monitoring
+
+  zabbix-agent:
+    image: zabbix/zabbix-agent2:alpine-7.0-latest
+    restart: unless-stopped
+    environment:
+      ZBX_HOSTNAME: dimensionador-host-lab
+      ZBX_SERVER_HOST: zabbix-server
+      ZBX_SERVER_PORT: 10051
+      ZBX_PASSIVE_ALLOW: "true"
+      ZBX_ACTIVE_ALLOW: "true"
+      # O agent enxerga o container dele, não o host inteiro. Para métricas
+      # reais do host, instale o agent no host ou monte /proc e /sys com
+      # cuidado em um lab separado.
+    ports:
+      - "127.0.0.1:${ZABBIX_AGENT_PORT:-10050}:10050"
+    depends_on:
+      - zabbix-server
+    mem_limit: 256m
+    networks:
+      - monitoring
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?defina GRAFANA_ADMIN_PASSWORD em monitoring/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_INSTALL_PLUGINS: alexanderzobnin-zabbix-app
+      TZ: America/Fortaleza
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - zabbix-web
+    mem_limit: 512m
+    networks:
+      - monitoring
+
+volumes:
+  zabbix_db_data:
+  grafana_data:
+
+networks:
+  monitoring:
+    driver: bridge
